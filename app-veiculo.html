@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Veículo — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let activeTab = 0;
+
+    window.onTabChange = function (index) { activeTab = index; };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const st = FL.get();
+      const slug = new URLSearchParams(window.location.search).get('slug') || '';
+      const vehicle = Query.vehicleBySlug(st.vehicles, slug);
+
+      if (!vehicle) {
+        UI.setTitle(t('vehicles.notFound'));
+        document.getElementById('page').innerHTML =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({
+            icon: 'truck',
+            title: t('vehicles.notFound'),
+            description: t('vehicles.notFoundDesc'),
+            action:
+              '<a href="app-veiculos.html" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white">' +
+              icon('arrow-left', { size: 16 }) + t('appNav.vehicles') + '</a>',
+          }) +
+          '</div>';
+        return;
+      }
+
+      UI.setTitle(vehicle.plate);
+
+      const driver = Query.driverById(st.drivers, vehicle.driverId);
+      const rows = Query.consumptionRows(st.fuels, vehicle.id);
+      const service = Query.nextService(st.maintenances, vehicle.id);
+      const due = Query.serviceDue(vehicle, service, st.alerts.km, st.alerts.days);
+      const cost = Query.costBreakdown(FL.dataset(), Query.periodRange('90d'), vehicle.id);
+      const trips = Query.vehicleTrips(st.trips, vehicle.id);
+      const orders = Query.vehicleMaintenances(st.maintenances, vehicle.id);
+      const tickets = Query.vehicleFines(st.fines, vehicle.id);
+      const consumption = Query.averageConsumption(st.fuels, vehicle.id);
+      const insuranceLeft = Query.daysUntil(vehicle.insuranceUntil);
+      const licenseLeft = Query.daysUntil(vehicle.licenseUntil);
+
+      const docTone = function (left) {
+        return left < 0 ? 'text-error-500' : left <= st.alerts.days ? 'text-warning-600' : 'text-muted';
+      };
+      const docLabel = function (left) {
+        return left < 0
+          ? t('alerts.daysOverdue', { count: -left })
+          : left === 0
+            ? t('alerts.today')
+            : t('alerts.daysLeft', { count: left });
+      };
+
+      // ---- Aba: ficha ----
+      const gallery = vehicle.seeds.map(function (seed, i) {
+        return '<img src="' + esc(Data.flImage(seed, 480, 320)) + '" alt="" loading="lazy" class="h-32 w-full rounded-xl object-cover ' +
+          (i === 0 ? 'sm:col-span-3 sm:h-56' : '') + '"/>';
+      }).join('');
+
+      const facts = [
+        { label: t('vehicles.brand'), value: esc(vehicle.brand) },
+        { label: t('vehicles.model'), value: esc(vehicle.model) },
+        { label: t('vehicles.year'), value: String(vehicle.year) },
+        { label: t('vehicles.odometer'), value: UI.km(vehicle.odometer) },
+        { label: t('vehicles.tank'), value: UI.liters(vehicle.tankLiters) },
+        { label: t('vehicles.acquiredAt'), value: UI.fmtDate(vehicle.acquiredAt) },
+      ].map(function (f) {
+        return '<div class="min-w-0 rounded-xl border border-themed p-4"><dt class="text-xs text-muted">' + f.label + '</dt>' +
+          '<dd class="mt-1 truncate text-sm font-medium text-heading">' + f.value + '</dd></div>';
+      }).join('');
+
+      const costCells = [
+        { label: t('metrics.maintenance'), value: UI.fmt(cost.maintenance) },
+        { label: t('metrics.fuel'), value: UI.fmt(cost.fuel) },
+        { label: t('metrics.fines'), value: UI.fmt(cost.fines) },
+        { label: t('metrics.costPerKm'), value: UI.perKm(cost.perKm) },
+      ].map(function (c) {
+        return '<div class="min-w-0"><dt class="text-xs text-muted">' + c.label + '</dt>' +
+          '<dd class="mt-0.5 truncate text-sm font-semibold text-heading">' + c.value + '</dd></div>';
+      }).join('');
+
+      const documents =
+        '<div class="rounded-xl border border-themed p-4">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('vehicle.documents') + '</h3>' +
+        '<ul class="mt-3 space-y-3">' +
+        '<li class="flex items-start justify-between gap-3">' +
+        '<span class="flex min-w-0 items-center gap-2 text-sm text-body">' + icon('shield', { size: 15, className: 'shrink-0 text-gray-400' }) +
+        '<span class="min-w-0 truncate">' + t('vehicle.insurance') + '</span></span>' +
+        '<span class="shrink-0 text-right"><span class="block text-sm text-heading">' + UI.fmtDate(vehicle.insuranceUntil) + '</span>' +
+        '<span class="block text-xs ' + docTone(insuranceLeft) + '">' + docLabel(insuranceLeft) + '</span></span></li>' +
+        '<li class="flex items-start justify-between gap-3">' +
+        '<span class="flex min-w-0 items-center gap-2 text-sm text-body">' + icon('file-text', { size: 15, className: 'shrink-0 text-gray-400' }) +
+        '<span class="min-w-0 truncate">' + t('vehicle.license') + '</span></span>' +
+        '<span class="shrink-0 text-right"><span class="block text-sm text-heading">' + UI.fmtDate(vehicle.licenseUntil) + '</span>' +
+        '<span class="block text-xs ' + docTone(licenseLeft) + '">' + docLabel(licenseLeft) + '</span></span></li>' +
+        '</ul></div>';
+
+      const driverCard =
+        '<div class="rounded-xl border border-themed p-4">' +
+        '<div class="flex items-center justify-between gap-2">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('vehicles.driver') + '</h3>' +
+        '<button type="button" data-action="assign-driver" data-vehicle="' + vehicle.id + '" class="text-xs font-medium text-brand-500">' +
+        (driver ? t('vehicles.change') : t('vehicles.assign')) + '</button></div>' +
+        (driver
+          ? '<div class="mt-3"><div class="flex items-center gap-3">' + UI.avatar(driver.avatar, driver.name, 'md') +
+            '<div class="min-w-0"><p class="truncate text-sm font-medium text-heading">' + esc(driver.name) + '</p>' +
+            '<p class="truncate text-xs text-muted">' + t('drivers.license') + ' ' + esc(driver.license) + ' · ' + t('licenseKinds.' + driver.licenseKind) + '</p></div></div>' +
+            '<div class="mt-3 flex flex-wrap items-center gap-2">' + UI.pointsBadge(Query.driverPoints(st.fines, driver.id)) +
+            '<span class="text-xs text-muted">' + t('drivers.licenseUntil') + ': ' + UI.fmtDate(driver.licenseUntil) + '</span></div></div>'
+          : '<p class="mt-3 text-sm text-muted">' + t('vehicles.noDriver') + '</p>') +
+        '</div>';
+
+      const sheet =
+        '<div class="grid gap-6 lg:grid-cols-3">' +
+        '<div class="min-w-0 lg:col-span-2">' +
+        '<div class="grid gap-3 sm:grid-cols-3">' + gallery + '</div>' +
+        '<dl class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">' + facts + '</dl>' +
+        '<div class="mt-6 rounded-xl border border-themed p-4">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('vehicle.cost90') + '</h3>' +
+        '<dl class="mt-3 grid gap-3 sm:grid-cols-4">' + costCells + '</dl>' +
+        '<p class="mt-3 text-xs text-muted">' + t('vehicle.costHint', { km: UI.km(cost.km) }) + '</p></div>' +
+        '</div>' +
+        '<div class="min-w-0 space-y-4">' + documents + driverCard +
+        '<div class="rounded-xl border border-themed p-4">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('metrics.consumption') + '</h3>' +
+        '<p class="mt-2 text-title-sm font-bold text-heading">' + UI.kmL(consumption) + '</p>' +
+        '<p class="mt-1 text-xs text-muted">' + t('vehicle.consumptionHint') + '</p></div>' +
+        '</div></div>';
+
+      // ---- Aba: manutenção ----
+      const orderRows = orders.map(function (m) {
+        return '<tr class="border-b border-themed last:border-0">' +
+          '<td class="py-3 pr-4"><p class="font-medium text-heading">' + t('maintenanceItems.' + m.item) + '</p>' +
+          '<p class="text-xs text-muted">' + UI.fmtDate(m.doneAt ? m.doneAt : m.openedAt) + '</p></td>' +
+          '<td class="px-4 py-3 text-body">' + t('maintenanceKinds.' + m.kind) + '</td>' +
+          '<td class="px-4 py-3">' + UI.orderStatusPill(m.status) + '</td>' +
+          '<td class="px-4 py-3 whitespace-nowrap text-body">' + UI.km(m.odometer) + '</td>' +
+          '<td class="max-w-[180px] truncate px-4 py-3 text-muted">' + esc(m.workshop) + '</td>' +
+          '<td class="px-4 py-3 whitespace-nowrap text-body">' + UI.fmt(m.cost) + '</td>' +
+          '<td class="py-3 pl-4 text-right whitespace-nowrap">' +
+          (m.status === 'aberta'
+            ? '<button type="button" data-action="order-start" data-order="' + m.id + '" class="mr-3 text-xs font-medium text-muted hover:text-heading">' + t('maintenance.start') + '</button>'
+            : '') +
+          (m.status !== 'concluida'
+            ? '<button type="button" data-action="order-complete" data-order="' + m.id + '" class="text-xs font-medium text-brand-500 hover:text-brand-600">' + t('maintenance.complete') + '</button>'
+            : '') +
+          '</td></tr>';
+      }).join('');
+
+      const maintenanceTab =
+        '<div class="space-y-5">' + UI.serviceAlert(service, due) +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('maintenance.history') + '</h3>' +
+        '<button type="button" data-action="order-new" data-vehicle="' + vehicle.id + '" class="inline-flex h-9 items-center gap-2 rounded-lg border border-themed px-3 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        icon('plus', { size: 15 }) + t('maintenance.new') + '</button></div>' +
+        (orders.length === 0
+          ? UI.emptyState({ icon: 'wrench', title: t('maintenance.emptyTitle'), description: t('maintenance.emptyDesc') })
+          : '<div class="overflow-x-auto"><table class="w-full min-w-[720px] text-left text-sm"><thead>' +
+            '<tr class="border-b border-themed">' +
+            '<th class="py-2.5 pr-4 font-medium text-muted">' + t('maintenance.item') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('maintenance.kind') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('common.status') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('vehicles.odometer') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('maintenance.workshop') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('maintenance.cost') + '</th>' +
+            '<th class="py-2.5 pl-4"></th></tr></thead><tbody>' + orderRows + '</tbody></table></div>') +
+        '</div>';
+
+      // ---- Aba: abastecimento ----
+      const fuelTab =
+        '<div class="space-y-5"><div class="grid gap-4 sm:grid-cols-3">' +
+        '<div class="rounded-xl border border-themed p-4"><p class="text-xs text-muted">' + t('metrics.consumption') + '</p>' +
+        '<p class="mt-1 text-lg font-bold text-heading">' + UI.kmL(consumption) + '</p></div>' +
+        '<div class="rounded-xl border border-themed p-4"><p class="text-xs text-muted">' + t('fuel.entries') + '</p>' +
+        '<p class="mt-1 text-lg font-bold text-heading">' + rows.length + '</p></div>' +
+        '<div class="rounded-xl border border-themed p-4"><p class="text-xs text-muted">' + t('vehicles.odometer') + '</p>' +
+        '<p class="mt-1 text-lg font-bold text-heading">' + UI.km(vehicle.odometer) + '</p></div></div>' +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<p class="min-w-0 text-xs text-muted">' + t('fuel.methodHint') + '</p>' +
+        '<button type="button" data-action="fuel-new" data-vehicle="' + vehicle.id + '" class="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-themed px-3 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        icon('plus', { size: 15 }) + t('fuel.new') + '</button></div>' +
+        UI.consumptionTable(rows, { removable: true }) + '</div>';
+
+      // ---- Aba: viagens ----
+      const tripItems = trips.map(function (trip) {
+        const tripState = Query.tripStatus(trip);
+        const distance = Query.tripKm(trip);
+        return '<li class="rounded-xl border border-themed p-4">' +
+          '<div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0">' +
+          '<p class="truncate text-sm font-medium text-heading">' + esc(trip.origin) + ' → ' + esc(trip.destination) + '</p>' +
+          '<p class="mt-0.5 text-xs text-muted">' + UI.fmtDate(trip.startAt) + ' · ' + t('cargo.' + trip.cargo) + '</p></div>' +
+          '<div class="flex shrink-0 items-center gap-2">' + UI.tripStatusPill(tripState) +
+          (tripState === 'em-curso'
+            ? '<button type="button" data-action="trip-close" data-trip="' + trip.id + '" class="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-600">' + t('trips.close') + '</button>'
+            : '') +
+          '</div></div>' +
+          '<div class="mt-3 grid gap-3 sm:grid-cols-2">' +
+          UI.checklistBox(t('trips.checklistOut'), Data.CHECKLIST_OUT, trip.checklistOut, { readOnly: true }) +
+          UI.checklistBox(t('trips.checklistIn'), Data.CHECKLIST_IN, trip.checklistIn, { readOnly: true }) +
+          '</div>' +
+          '<p class="mt-3 text-xs text-muted">' +
+          (distance !== null
+            ? t('trips.kmDone', { km: UI.km(distance) })
+            : t('trips.kmStartOnly', { km: UI.km(trip.kmStart) })) +
+          '</p></li>';
+      }).join('');
+
+      const tripsTab =
+        '<div class="space-y-5"><div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('trips.title') + '</h3>' +
+        '<button type="button" data-action="trip-new" data-vehicle="' + vehicle.id + '" class="inline-flex h-9 items-center gap-2 rounded-lg border border-themed px-3 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        icon('plus', { size: 15 }) + t('trips.new') + '</button></div>' +
+        (trips.length === 0
+          ? UI.emptyState({ icon: 'route', title: t('trips.emptyTitle'), description: t('trips.emptyDesc') })
+          : '<ul class="space-y-3">' + tripItems + '</ul>') +
+        '</div>';
+
+      // ---- Aba: multas ----
+      const fineRows = tickets.map(function (f) {
+        const fineDriver = Query.driverById(st.drivers, f.driverId);
+        return '<tr class="border-b border-themed last:border-0">' +
+          '<td class="py-3 pr-4"><p class="font-medium text-heading">' + t('fineTypes.' + f.description) + '</p>' +
+          '<p class="text-xs text-muted">' + UI.fmtDate(f.at) + '</p></td>' +
+          '<td class="px-4 py-3 text-body">' + esc(f.code) + '</td>' +
+          '<td class="max-w-[160px] truncate px-4 py-3 text-body">' + esc(fineDriver ? fineDriver.name : '—') + '</td>' +
+          '<td class="px-4 py-3 text-body">' + f.points + '</td>' +
+          '<td class="px-4 py-3 whitespace-nowrap text-body">' + UI.fmt(f.amount) + '</td>' +
+          '<td class="px-4 py-3">' + UI.fineStatusPill(f.status) + '</td></tr>';
+      }).join('');
+
+      const finesTab =
+        tickets.length === 0
+          ? UI.emptyState({ icon: 'ticket', title: t('fines.emptyTitle'), description: t('fines.emptyDesc') })
+          : '<div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead>' +
+            '<tr class="border-b border-themed">' +
+            '<th class="py-2.5 pr-4 font-medium text-muted">' + t('fines.infraction') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('fines.code') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('fines.driver') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('fines.points') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('fines.amount') + '</th>' +
+            '<th class="px-4 py-2.5 font-medium text-muted">' + t('common.status') + '</th>' +
+            '</tr></thead><tbody>' + fineRows + '</tbody></table></div>';
+
+      const header = UI.pageHeader({
+        title: vehicle.plate,
+        subtitle: vehicle.brand + ' ' + vehicle.model + ' · ' + vehicle.year,
+        crumbs: [
+          { label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' },
+          { label: t('appNav.vehicles'), href: 'app-veiculos.html' },
+          { label: vehicle.plate },
+        ],
+        action:
+          '<div class="flex flex-wrap items-center gap-2">' + UI.kindBadge(vehicle.kind) + UI.vehicleStatePill(vehicle.state) +
+          '<button type="button" data-action="fuel-new" data-vehicle="' + vehicle.id + '" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('fuel', { size: 16 }) + t('fuel.new') + '</button></div>',
+      });
+
+      document.getElementById('page').innerHTML =
+        header +
+        '<div class="surface-card rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+        UI.tabs(
+          [
+            { label: t('vehicle.tabs.sheet'), icon: 'file-text', content: sheet },
+            { label: t('vehicle.tabs.maintenance'), icon: 'wrench', content: maintenanceTab },
+            { label: t('vehicle.tabs.fuel'), icon: 'fuel', content: fuelTab },
+            { label: t('vehicle.tabs.trips'), icon: 'route', content: tripsTab },
+            { label: t('vehicle.tabs.fines'), icon: 'ticket', content: finesTab },
+          ],
+          activeTab
+        ) +
+        '</div>';
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

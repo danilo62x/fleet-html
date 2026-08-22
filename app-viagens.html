@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Viagens — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let status = 'todos';
+    let vehicleFilter = 'todos';
+    let search = '';
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.trips'));
+
+      const st = FL.get();
+      const term = search.trim().toLowerCase();
+
+      const filtered = st.trips.filter(function (trip) {
+        if (status !== 'todos' && Query.tripStatus(trip) !== status) return false;
+        if (vehicleFilter !== 'todos' && String(trip.vehicleId) !== vehicleFilter) return false;
+        if (!term) return true;
+        return (trip.origin + ' ' + trip.destination).toLowerCase().indexOf(term) !== -1;
+      });
+
+      const running = st.trips.filter(function (trip) { return Query.tripStatus(trip) === 'em-curso'; }).length;
+      const totalKm = st.trips.reduce(function (sum, trip) {
+        const value = Query.tripKm(trip);
+        return sum + (value === null ? 0 : value);
+      }, 0);
+
+      const header = UI.pageHeader({
+        title: t('trips.title'),
+        subtitle: t('trips.subtitle'),
+        action:
+          '<button type="button" data-action="trip-new" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('trips.new') + '</button>',
+      });
+
+      const kpis =
+        '<div class="mb-5 grid gap-4 sm:grid-cols-3">' +
+        UI.kpiCard({ title: t('trips.kpi.total'), value: st.trips.length, icon: 'route', accent: 'brand' }) +
+        UI.kpiCard({ title: t('trips.kpi.running'), value: running, icon: 'clock', accent: 'warning', hint: t('trips.kpi.runningHint') }) +
+        UI.kpiCard({ title: t('trips.kpi.km'), value: UI.km(totalKm), icon: 'gauge', accent: 'success' }) +
+        '</div>';
+
+      const filters = UI.filterBar({
+        search: true,
+        searchValue: search,
+        searchPlaceholder: t('trips.searchPlaceholder'),
+        children:
+          UI.filterSelect({
+            name: 'status',
+            label: t('common.status'),
+            value: status,
+            options: [
+              { value: 'todos', label: t('common.all') },
+              { value: 'em-curso', label: t('tripStatuses.em-curso') },
+              { value: 'concluida', label: t('tripStatuses.concluida') },
+            ],
+          }) +
+          UI.filterSelect({
+            name: 'vehicle',
+            label: t('trips.vehicle'),
+            value: vehicleFilter,
+            options: [{ value: 'todos', label: t('common.all') }].concat(
+              st.vehicles.map(function (v) { return { value: String(v.id), label: v.plate }; })
+            ),
+          }),
+      });
+
+      let body;
+      if (filtered.length === 0) {
+        body =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'route', title: t('trips.emptyTitle'), description: t('trips.emptyDesc') }) +
+          '</div>';
+      } else {
+        const rows = filtered.map(function (trip) {
+          const vehicle = Query.vehicleById(st.vehicles, trip.vehicleId);
+          const driver = Query.driverById(st.drivers, trip.driverId);
+          const tripState = Query.tripStatus(trip);
+          const distance = Query.tripKm(trip);
+          const outDone = Data.CHECKLIST_OUT.filter(function (i) { return trip.checklistOut.indexOf(i) !== -1; }).length;
+          const inDone = Data.CHECKLIST_IN.filter(function (i) { return trip.checklistIn.indexOf(i) !== -1; }).length;
+
+          return '<tr class="border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+            '<td class="px-5 py-3"><p class="font-medium text-heading">' + esc(trip.origin) + ' → ' + esc(trip.destination) + '</p>' +
+            '<p class="text-xs text-muted">' + UI.fmtDate(trip.startAt) + '</p></td>' +
+            '<td class="px-5 py-3">' +
+            (vehicle
+              ? '<a href="app-veiculo.html?slug=' + encodeURIComponent(vehicle.slug) + '" class="text-brand-500 hover:text-brand-600">' + esc(vehicle.plate) + '</a>'
+              : '—') + '</td>' +
+            '<td class="max-w-[180px] px-5 py-3"><span class="flex items-center gap-2">' +
+            (driver ? UI.avatar(driver.avatar, driver.name, 'xs') : '') +
+            '<span class="min-w-0 truncate text-body">' + esc(driver ? driver.name : '—') + '</span></span></td>' +
+            '<td class="px-5 py-3 text-body">' + t('cargo.' + trip.cargo) + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-body">' +
+            (distance !== null ? UI.km(distance) : '<span class="text-muted">—</span>') + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap"><span class="flex items-center gap-3 text-xs">' +
+            '<span class="inline-flex items-center gap-1 text-muted" title="' + esc(t('trips.checklistOut')) + '">' +
+            icon('upload', { size: 13 }) + outDone + '/' + Data.CHECKLIST_OUT.length + '</span>' +
+            '<span class="inline-flex items-center gap-1 ' + (inDone === Data.CHECKLIST_IN.length ? 'text-success-600' : 'text-warning-600') +
+            '" title="' + esc(t('trips.checklistIn')) + '">' +
+            icon('download', { size: 13 }) + inDone + '/' + Data.CHECKLIST_IN.length + '</span></span></td>' +
+            '<td class="px-5 py-3">' + UI.tripStatusPill(tripState) + '</td>' +
+            '<td class="px-5 py-3 text-right whitespace-nowrap">' +
+            (tripState === 'em-curso'
+              ? '<button type="button" data-action="trip-close" data-trip="' + trip.id + '" class="rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-600">' + t('trips.close') + '</button>'
+              : '') + '</td></tr>';
+        }).join('');
+
+        body =
+          '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full min-w-[960px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.route') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.vehicle') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.driver') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.cargo') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.km') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('trips.checklists') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('common.status') + '</th>' +
+          '<th class="px-5 py-3"></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      }
+
+      const note =
+        '<p class="mt-4 flex items-start gap-2 text-xs text-muted">' +
+        icon('info', { size: 14, className: 'mt-0.5 shrink-0' }) +
+        '<span class="min-w-0">' + t('trips.checklistBlocks') + '</span></p>';
+
+      const page = document.getElementById('page');
+      page.innerHTML = header + kpis + filters + body + note;
+
+      const searchInput = page.querySelector('[data-filter-search]');
+      searchInput.addEventListener('input', function (e) {
+        const caret = e.target.selectionStart;
+        search = e.target.value;
+        window.renderPage();
+        const next = document.querySelector('[data-filter-search]');
+        if (next) {
+          next.focus();
+          try { next.setSelectionRange(caret, caret); } catch (_) {}
+        }
+      });
+
+      page.querySelectorAll('[data-filter]').forEach(function (select) {
+        select.addEventListener('change', function (e) {
+          if (select.getAttribute('data-filter') === 'status') status = e.target.value;
+          else vehicleFilter = e.target.value;
+          window.renderPage();
+        });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

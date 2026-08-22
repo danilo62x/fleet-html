@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Abastecimento — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let vehicleFilter = 'todos';
+    let onlyFull = false;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.fuel'));
+
+      const st = FL.get();
+
+      // O consumo é sempre calculado por veículo: cada um tem a própria sequência
+      // de cheios. Só depois as linhas são reunidas em ordem cronológica.
+      const rows = st.vehicles
+        .reduce(function (all, v) { return all.concat(Query.consumptionRows(st.fuels, v.id)); }, [])
+        .filter(function (r) { return vehicleFilter === 'todos' ? true : String(r.fuel.vehicleId) === vehicleFilter; })
+        .filter(function (r) { return onlyFull ? r.fuel.full : true; })
+        .sort(function (a, b) { return a.fuel.at < b.fuel.at ? -1 : 1; });
+
+      const liters = rows.reduce(function (sum, r) { return sum + r.fuel.liters; }, 0);
+      const spent = rows.reduce(function (sum, r) { return sum + Query.fuelCost(r.fuel); }, 0);
+      const running = st.vehicles.filter(function (v) { return v.state !== 'vendido'; });
+      const consumption =
+        vehicleFilter === 'todos'
+          ? Query.fleetConsumption(st.fuels, running)
+          : Query.fleetConsumption(st.fuels, running.filter(function (v) { return String(v.id) === vehicleFilter; }));
+      const byKind = Query.consumptionByKind(st.fuels, running);
+
+      const header = UI.pageHeader({
+        title: t('fuel.title'),
+        subtitle: t('fuel.subtitle'),
+        action:
+          '<button type="button" data-action="fuel-new" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('fuel.new') + '</button>',
+      });
+
+      const kpis =
+        '<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">' +
+        UI.kpiCard({ title: t('fuel.entries'), value: rows.length, icon: 'fuel', accent: 'brand' }) +
+        UI.kpiCard({ title: t('fuel.liters'), value: UI.liters(liters), icon: 'droplet', accent: 'info' }) +
+        UI.kpiCard({ title: t('fuel.spent'), value: UI.fmt(spent), icon: 'dollar', accent: 'warning' }) +
+        UI.kpiCard({
+          title: t('metrics.consumption'),
+          value: UI.kmL(consumption),
+          icon: 'gauge',
+          accent: 'success',
+          hint: t('fuel.methodShort'),
+        }) +
+        '</div>';
+
+      const kindCards = byKind.map(function (k) {
+        return '<div class="min-w-0 rounded-xl border border-themed p-4">' +
+          '<dt class="truncate text-xs text-muted">' + t('kinds.' + k.kind + '.name') + '</dt>' +
+          '<dd class="mt-1 text-lg font-bold text-heading">' + UI.kmL(k.kmL) + '</dd></div>';
+      }).join('');
+
+      const byKindSection =
+        '<section class="surface-card mb-6 rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('fuel.byKindTitle') + '</h2>' +
+        '<p class="mt-0.5 text-xs text-muted">' + t('fuel.byKindSubtitle') + '</p>' +
+        '<dl class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">' + kindCards + '</dl></section>';
+
+      const filters = UI.filterBar({
+        children:
+          UI.filterSelect({
+            name: 'vehicle',
+            label: t('fuel.vehicle'),
+            value: vehicleFilter,
+            options: [{ value: 'todos', label: t('common.all') }].concat(
+              st.vehicles.map(function (v) { return { value: String(v.id), label: Query.vehicleLabel(v) }; })
+            ),
+          }) +
+          '<label class="flex cursor-pointer items-center gap-2 text-sm text-muted">' +
+          '<input type="checkbox" data-only-full ' + (onlyFull ? 'checked' : '') +
+          ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' + t('fuel.onlyFull') + '</label>',
+      });
+
+      const table =
+        '<div class="surface-card rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+        '<p class="mb-4 flex items-start gap-2 text-xs text-muted">' +
+        icon('info', { size: 14, className: 'mt-0.5 shrink-0' }) +
+        '<span class="min-w-0">' + t('fuel.methodHint') + '</span></p>' +
+        UI.consumptionTable(rows, { showVehicle: vehicleFilter === 'todos', removable: true }) +
+        '</div>';
+
+      const page = document.getElementById('page');
+      page.innerHTML = header + kpis + byKindSection + filters + table;
+
+      page.querySelector('[data-filter="vehicle"]').addEventListener('change', function (e) {
+        vehicleFilter = e.target.value;
+        window.renderPage();
+      });
+      page.querySelector('[data-only-full]').addEventListener('change', function (e) {
+        onlyFull = e.target.checked;
+        window.renderPage();
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

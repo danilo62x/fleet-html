@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Motoristas — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const LICENSE_KINDS = ['A', 'B', 'C', 'D', 'E'];
+
+    let search = '';
+    let onlyCritical = false;
+
+    /**
+     * Cadastro / edição de motorista. A pontuação não entra no formulário: ela
+     * é sempre a soma das multas não recorridas.
+     */
+    function openDriverDialog(driverId) {
+      const t = UI.t, esc = UI.esc, control = UI.control;
+      const st = FL.get();
+      const driver = driverId === null ? null : Query.driverById(st.drivers, driverId);
+
+      const kindOptions = LICENSE_KINDS.map(function (k) {
+        return '<option value="' + k + '" ' + (driver && driver.licenseKind === k ? 'selected' : (!driver && k === 'B' ? 'selected' : '')) + '>' +
+          esc(t('licenseKinds.' + k)) + '</option>';
+      }).join('');
+
+      const vehicleOptions =
+        '<option value="">' + esc(t('drivers.noVehicle')) + '</option>' +
+        st.vehicles
+          .filter(function (v) { return v.state !== 'vendido'; })
+          .map(function (v) {
+            return '<option value="' + v.id + '" ' + (driver && driver.vehicleId === v.id ? 'selected' : '') + '>' +
+              esc(Query.vehicleLabel(v)) + '</option>';
+          })
+          .join('');
+
+      UI.mountDialog({
+        title: driver ? t('drivers.edit') : t('drivers.new'),
+        subtitle: t('drivers.dialogHint'),
+        size: 'lg',
+        body:
+          '<form id="driver-form" class="grid gap-4 sm:grid-cols-2">' +
+          '<div class="min-w-0 sm:col-span-2">' +
+          UI.field(t('drivers.name'), 'd-name', '<input id="d-name" value="' + esc(driver ? driver.name : '') + '" class="' + control + '"/>') +
+          '</div>' +
+          UI.field(t('drivers.license'), 'd-license', '<input id="d-license" value="' + esc(driver ? driver.license : '') + '" class="' + control + '"/>') +
+          UI.field(t('drivers.licenseKind'), 'd-kind', '<select id="d-kind" class="' + control + '">' + kindOptions + '</select>') +
+          UI.field(t('drivers.licenseUntil'), 'd-until', '<input id="d-until" type="date" value="' + (driver ? driver.licenseUntil.slice(0, 10) : '') + '" class="' + control + '"/>') +
+          UI.field(t('drivers.phone'), 'd-phone', '<input id="d-phone" value="' + esc(driver ? driver.phone : '') + '" class="' + control + '"/>') +
+          '<div class="min-w-0 sm:col-span-2">' +
+          UI.field(t('drivers.vehicle'), 'd-vehicle', '<select id="d-vehicle" class="' + control + '">' + vehicleOptions + '</select>', esc(t('vehicles.exclusiveHint'))) +
+          '</div>' +
+          '<label class="flex cursor-pointer items-center gap-2 text-sm text-body sm:col-span-2">' +
+          '<input type="checkbox" id="d-active" ' + (!driver || driver.active ? 'checked' : '') + ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' +
+          esc(t('drivers.activeLabel')) + '</label>' +
+          '<p class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-muted sm:col-span-2 dark:bg-gray-900/40">' +
+          esc(t('drivers.pointsHint', { limit: Query.POINTS_LIMIT })) + '</p>' +
+          '<div class="sm:col-span-2" data-driver-error></div></form>',
+        footer: UI.cancelButton() + UI.submitButton('driver-form', t('common.save')),
+        onMount: function (api) {
+          api.$('#driver-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            const errorEl = api.$('[data-driver-error]');
+            errorEl.innerHTML = '';
+            const name = api.$('#d-name').value.trim();
+            const license = api.$('#d-license').value.trim();
+            if (!name || !license) {
+              errorEl.innerHTML = '<p class="text-sm text-error-500">' + esc(t('validation.required')) + '</p>';
+              return;
+            }
+            const untilValue = api.$('#d-until').value;
+            const vehicleId = api.$('#d-vehicle').value;
+            const payload = {
+              name: name,
+              license: license,
+              licenseKind: api.$('#d-kind').value,
+              licenseUntil: untilValue ? new Date(untilValue).toISOString() : new Date().toISOString(),
+              phone: api.$('#d-phone').value.trim(),
+              vehicleId: vehicleId === '' ? null : Number(vehicleId),
+              active: api.$('#d-active').checked,
+            };
+            if (driver) {
+              FL.updateDriver(driver.id, payload);
+              UI.notify(t('drivers.updated'), 'success');
+            } else {
+              FL.addDriver(payload);
+              UI.notify(t('drivers.created'), 'success');
+            }
+            UI.closeDialog();
+            window.renderPage();
+          });
+        },
+      });
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.drivers'));
+
+      const st = FL.get();
+      const limit = Query.POINTS_LIMIT;
+      const term = search.trim().toLowerCase();
+
+      const filtered = st.drivers.filter(function (d) {
+        if (onlyCritical && Query.driverPoints(st.fines, d.id) <= limit) return false;
+        if (!term) return true;
+        return (d.name + ' ' + d.license).toLowerCase().indexOf(term) !== -1;
+      });
+
+      const critical = st.drivers.filter(function (d) { return Query.driverPoints(st.fines, d.id) > limit; }).length;
+
+      const header = UI.pageHeader({
+        title: t('drivers.title'),
+        subtitle: t('drivers.subtitle', { count: st.drivers.length }),
+        action:
+          '<button type="button" data-new-driver class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('drivers.new') + '</button>',
+      });
+
+      const filters = UI.filterBar({
+        search: true,
+        searchValue: search,
+        searchPlaceholder: t('drivers.searchPlaceholder'),
+        children:
+          '<label class="flex cursor-pointer items-center gap-2 text-sm text-muted">' +
+          '<input type="checkbox" data-only-critical ' + (onlyCritical ? 'checked' : '') +
+          ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' +
+          t('drivers.onlyCritical', { limit: limit }) + '</label>' +
+          '<span class="text-sm text-muted">' + t('drivers.criticalCount', { count: critical }) + '</span>',
+      });
+
+      let body;
+      if (filtered.length === 0) {
+        body =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'id-card', title: t('drivers.emptyTitle'), description: t('drivers.emptyDesc') }) +
+          '</div>';
+      } else {
+        const rows = filtered.map(function (d) {
+          const left = Query.daysUntil(d.licenseUntil);
+          const vehicle = Query.vehicleById(st.vehicles, d.vehicleId);
+          const leftTone = left < 0 ? 'text-error-500' : left <= st.alerts.days ? 'text-warning-600' : 'text-muted';
+          const leftLabel = left < 0 ? t('alerts.daysOverdue', { count: -left }) : t('alerts.daysLeft', { count: left });
+
+          return '<tr class="border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+            '<td class="px-5 py-3"><div class="flex items-center gap-3">' + UI.avatar(d.avatar, d.name, 'sm') +
+            '<div class="min-w-0"><p class="truncate font-medium text-heading">' + esc(d.name) + '</p>' +
+            '<p class="truncate text-xs text-muted">' + esc(d.phone) + '</p></div></div></td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-body">' + esc(d.license) +
+            '<span class="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">' +
+            t('licenseKinds.' + d.licenseKind) + '</span></td>' +
+            '<td class="px-5 py-3 whitespace-nowrap"><span class="block text-body">' + UI.fmtDate(d.licenseUntil) + '</span>' +
+            '<span class="block text-xs ' + leftTone + '">' + leftLabel + '</span></td>' +
+            '<td class="px-5 py-3">' + UI.pointsBadge(Query.driverPoints(st.fines, d.id)) + '</td>' +
+            '<td class="max-w-[200px] px-5 py-3">' +
+            (vehicle
+              ? '<a href="app-veiculo.html?slug=' + encodeURIComponent(vehicle.slug) + '" class="block truncate text-brand-500 hover:text-brand-600">' + esc(Query.vehicleLabel(vehicle)) + '</a>'
+              : '<span class="text-muted">' + esc(t('drivers.noVehicle')) + '</span>') + '</td>' +
+            '<td class="px-5 py-3">' + UI.badge(d.active ? t('drivers.active') : t('drivers.inactive'), d.active ? 'success' : 'gray', { dot: true }) + '</td>' +
+            '<td class="px-5 py-3 text-right whitespace-nowrap">' +
+            '<button type="button" data-edit-driver="' + d.id + '" class="mr-3 text-gray-400 transition hover:text-brand-500" aria-label="' + esc(t('common.edit')) + '">' +
+            icon('edit', { size: 16 }) + '</button>' +
+            '<button type="button" data-remove-driver="' + d.id + '" class="text-gray-400 transition hover:text-error-500" aria-label="' + esc(t('common.delete')) + '">' +
+            icon('trash', { size: 16 }) + '</button></td></tr>';
+        }).join('');
+
+        body =
+          '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full min-w-[880px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('drivers.driver') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('drivers.license') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('drivers.licenseUntil') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('drivers.points') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('drivers.vehicle') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('common.status') + '</th>' +
+          '<th class="px-5 py-3"></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      }
+
+      const page = document.getElementById('page');
+      page.innerHTML = header + filters + body;
+
+      const searchInput = page.querySelector('[data-filter-search]');
+      searchInput.addEventListener('input', function (e) {
+        const caret = e.target.selectionStart;
+        search = e.target.value;
+        window.renderPage();
+        const next = document.querySelector('[data-filter-search]');
+        if (next) {
+          next.focus();
+          try { next.setSelectionRange(caret, caret); } catch (_) {}
+        }
+      });
+
+      page.querySelector('[data-only-critical]').addEventListener('change', function (e) {
+        onlyCritical = e.target.checked;
+        window.renderPage();
+      });
+
+      page.querySelector('[data-new-driver]').addEventListener('click', function () { openDriverDialog(null); });
+
+      page.querySelectorAll('[data-edit-driver]').forEach(function (btn) {
+        btn.addEventListener('click', function () { openDriverDialog(Number(btn.getAttribute('data-edit-driver'))); });
+      });
+
+      page.querySelectorAll('[data-remove-driver]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          FL.removeDriver(Number(btn.getAttribute('data-remove-driver')));
+          UI.notify(t('drivers.removed'), 'success');
+          window.renderPage();
+        });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

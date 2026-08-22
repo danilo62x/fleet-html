@@ -1,0 +1,15 @@
+{
+  "name": "Rodagem — Gestão de frota",
+  "short_name": "Rodagem",
+  "description": "HTML + Tailwind 4 — gestão de frota com veículos, motoristas, viagens, manutenção preventiva, abastecimento com consumo calculado e multas",
+  "theme_color": "#465fff",
+  "background_color": "#ffffff",
+  "display": "standalone",
+  "scope": "./",
+  "start_url": "./index.html",
+  "icons": [
+    { "src": "pwa-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

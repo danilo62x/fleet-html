@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>A frota — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('fleetPage.title'));
+
+      const st = FL.get();
+      const active = st.vehicles.filter(function (v) { return v.state !== 'vendido'; });
+      const byKind = Query.consumptionByKind(st.fuels, active);
+
+      const header =
+        '<section class="border-b border-themed"><div class="mx-auto max-w-7xl px-4 py-16 text-center sm:px-6 lg:px-8">' +
+        '<p class="text-xs font-semibold tracking-wider text-brand-500 uppercase">' + t('fleetPage.eyebrow') + '</p>' +
+        '<h1 class="mx-auto mt-2 max-w-3xl text-3xl font-bold text-heading sm:text-title-md">' + t('fleetPage.title') + '</h1>' +
+        '<p class="mx-auto mt-4 max-w-2xl text-sm text-muted sm:text-base">' + t('fleetPage.subtitle') + '</p>' +
+        '</div></section>';
+
+      const cards = Data.KIND_SHOWCASE.map(function (entry) {
+        const profile = Data.KIND_PROFILE[entry.kind];
+        const count = active.filter(function (v) { return v.kind === entry.kind; }).length;
+        const row = byKind.find(function (b) { return b.kind === entry.kind; });
+        const consumption = row ? row.kmL : null;
+
+        const specs = ['a', 'b', 'c'].map(function (p) {
+          return '<li class="flex items-start gap-2.5 text-sm text-body">' +
+            icon('check', { size: 14, className: 'mt-1 shrink-0 text-success-600' }) +
+            '<span class="min-w-0">' + t('kinds.' + entry.kind + '.specs.' + p) + '</span></li>';
+        }).join('');
+
+        return '<article class="surface-card overflow-hidden rounded-2xl border shadow-theme-sm">' +
+          '<img src="' + esc(Data.flImage(entry.seed, 900, 500)) + '" alt="" loading="lazy" class="h-48 w-full object-cover sm:h-56"/>' +
+          '<div class="p-6"><div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0">' +
+          '<h2 class="flex items-center gap-2 text-xl font-bold text-heading">' +
+          icon(UI.KIND_ICON[entry.kind], { size: 20, className: 'text-brand-500' }) +
+          '<span class="min-w-0 truncate">' + t('kinds.' + entry.kind + '.name') + '</span></h2>' +
+          '<p class="mt-1 text-sm text-muted">' + t('kinds.' + entry.kind + '.desc') + '</p></div>' +
+          '<span class="shrink-0 rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">' +
+          t('fleetPage.inDemo', { count: count }) + '</span></div>' +
+          '<dl class="mt-5 grid grid-cols-2 gap-4 border-t border-themed pt-5 text-sm sm:grid-cols-4">' +
+          '<div class="min-w-0"><dt class="text-xs text-muted">' + t('fleetPage.tank') + '</dt>' +
+          '<dd class="mt-0.5 font-medium text-heading">' + UI.liters(profile.tank) + '</dd></div>' +
+          '<div class="min-w-0"><dt class="text-xs text-muted">' + t('metrics.consumption') + '</dt>' +
+          '<dd class="mt-0.5 font-medium text-heading">' + UI.kmL(consumption) + '</dd></div>' +
+          '<div class="min-w-0"><dt class="text-xs text-muted">' + t('fleetPage.serviceEvery') + '</dt>' +
+          '<dd class="mt-0.5 font-medium text-heading">' + UI.km(profile.serviceKm) + '</dd></div>' +
+          '<div class="min-w-0"><dt class="text-xs text-muted">' + t('fleetPage.fuelType') + '</dt>' +
+          '<dd class="mt-0.5 font-medium text-heading">' + (profile.diesel ? t('fleetPage.diesel') : t('fleetPage.gasoline')) + '</dd></div>' +
+          '</dl><ul class="mt-5 space-y-2">' + specs + '</ul></div></article>';
+      }).join('');
+
+      const notes = ['mixed', 'documents', 'scale'].map(function (k) {
+        return '<div class="min-w-0"><h3 class="text-base font-semibold text-heading">' + t('fleetPage.notes.' + k + '.title') + '</h3>' +
+          '<p class="mt-1.5 text-sm text-muted">' + t('fleetPage.notes.' + k + '.desc') + '</p></div>';
+      }).join('');
+
+      document.getElementById('page').innerHTML =
+        header +
+        '<section class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"><div class="grid gap-8 lg:grid-cols-2">' + cards + '</div></section>' +
+        '<section class="surface-card border-y border-themed"><div class="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">' +
+        '<div class="grid gap-8 lg:grid-cols-3">' + notes + '</div></div></section>' +
+        '<section class="mx-auto max-w-7xl px-4 py-16 text-center sm:px-6 lg:px-8">' +
+        '<h2 class="text-2xl font-bold text-heading">' + t('fleetPage.ctaTitle') + '</h2>' +
+        '<p class="mx-auto mt-3 max-w-xl text-sm text-muted">' + t('fleetPage.ctaDesc') + '</p>' +
+        '<div class="mt-8 flex flex-wrap justify-center gap-3">' +
+        '<a href="precos.html" class="inline-flex h-12 items-center gap-2 rounded-lg bg-brand-500 px-6 text-sm font-semibold text-white transition hover:bg-brand-600">' +
+        t('nav.pricing') + icon('arrow-right', { size: 18 }) + '</a>' +
+        '<a href="contato.html" class="inline-flex h-12 items-center rounded-lg border border-themed px-6 text-sm font-semibold text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        t('nav.contact') + '</a></div></section>';
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

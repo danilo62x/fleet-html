@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Veículos — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const KINDS = ['leve', 'utilitario', 'caminhao', 'onibus'];
+    const STATES = ['ativo', 'manutencao', 'parado', 'vendido'];
+
+    let view = 'table';
+
+    /** Novo veículo — o hodômetro informado vira o ponto de partida. */
+    function openVehicleDialog() {
+      const t = UI.t, esc = UI.esc, control = UI.control;
+      const drivers = FL.get().drivers.filter(function (d) { return d.active; });
+
+      const kindOptions = KINDS.map(function (k) {
+        return '<option value="' + k + '">' + esc(t('kinds.' + k + '.name')) + '</option>';
+      }).join('');
+      const driverOptions =
+        '<option value="">' + esc(t('vehicles.noDriver')) + '</option>' +
+        drivers.map(function (d) { return '<option value="' + d.id + '">' + esc(d.name) + '</option>'; }).join('');
+
+      UI.mountDialog({
+        title: t('vehicles.new'),
+        subtitle: t('vehicles.newHint'),
+        size: 'lg',
+        body:
+          '<form id="vehicle-form" class="grid gap-4 sm:grid-cols-2">' +
+          UI.field(t('vehicles.plate'), 'v-plate', '<input id="v-plate" class="' + control + '"/>') +
+          UI.field(t('vehicles.kind'), 'v-kind', '<select id="v-kind" class="' + control + '">' + kindOptions + '</select>') +
+          UI.field(t('vehicles.brand'), 'v-brand', '<input id="v-brand" class="' + control + '"/>') +
+          UI.field(t('vehicles.model'), 'v-model', '<input id="v-model" class="' + control + '"/>') +
+          UI.field(t('vehicles.year'), 'v-year', '<input id="v-year" type="number" value="' + new Date().getFullYear() + '" class="' + control + '"/>') +
+          UI.field(t('vehicles.odometer'), 'v-odo', '<input id="v-odo" type="number" min="0" value="0" class="' + control + '"/>') +
+          '<div class="min-w-0 sm:col-span-2">' +
+          UI.field(t('vehicles.driver'), 'v-driver', '<select id="v-driver" class="' + control + '">' + driverOptions + '</select>', esc(t('vehicles.exclusiveHint'))) +
+          '</div><div class="sm:col-span-2" data-vehicle-error></div></form>',
+        footer: UI.cancelButton() + UI.submitButton('vehicle-form', t('common.save')),
+        onMount: function (api) {
+          api.$('#vehicle-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            const errorEl = api.$('[data-vehicle-error]');
+            errorEl.innerHTML = '';
+            const plate = api.$('#v-plate').value.trim();
+            const brand = api.$('#v-brand').value.trim();
+            const model = api.$('#v-model').value.trim();
+            if (!plate || !brand || !model) {
+              errorEl.innerHTML = '<p class="text-sm text-error-500">' + esc(t('validation.required')) + '</p>';
+              return;
+            }
+            const in12 = new Date();
+            in12.setFullYear(in12.getFullYear() + 1);
+            const driverId = api.$('#v-driver').value;
+            FL.addVehicle({
+              plate: plate,
+              brand: brand,
+              model: model,
+              year: Number(api.$('#v-year').value) || new Date().getFullYear(),
+              kind: api.$('#v-kind').value,
+              state: 'ativo',
+              odometer: Number(api.$('#v-odo').value) || 0,
+              insuranceUntil: in12.toISOString(),
+              licenseUntil: in12.toISOString(),
+              driverId: driverId === '' ? null : Number(driverId),
+            });
+            UI.notify(t('vehicles.created'), 'success');
+            UI.closeDialog();
+            window.renderPage();
+          });
+        },
+      });
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.vehicles'));
+
+      const st = FL.get();
+      const f = Filters.get();
+
+      const term = f.search.trim().toLowerCase();
+      const filtered = st.vehicles.filter(function (v) {
+        if (f.kind !== 'todos' && v.kind !== f.kind) return false;
+        if (f.state !== 'todos' && v.state !== f.state) return false;
+        if (!term) return true;
+        return (v.plate + ' ' + v.brand + ' ' + v.model + ' ' + v.year).toLowerCase().indexOf(term) !== -1;
+      });
+
+      const viewButtons = ['table', 'grid'].map(function (v) {
+        return '<button type="button" data-view="' + v + '" aria-label="' + esc(t('vehicles.view.' + v)) + '" ' +
+          'class="flex h-8 w-8 items-center justify-center rounded-md transition ' +
+          (view === v ? 'bg-brand-500 text-white' : 'text-muted hover:text-heading') + '">' +
+          icon(v === 'table' ? 'list' : 'grid', { size: 16 }) + '</button>';
+      }).join('');
+
+      const header = UI.pageHeader({
+        title: t('vehicles.title'),
+        subtitle: t('vehicles.subtitle', { count: st.vehicles.length }),
+        action:
+          '<div class="flex items-center gap-2">' +
+          '<div class="hidden items-center gap-1 rounded-lg border border-themed p-1 sm:flex">' + viewButtons + '</div>' +
+          '<button type="button" data-new-vehicle class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('vehicles.new') + '</button></div>',
+      });
+
+      const filters = UI.filterBar({
+        search: true,
+        searchValue: f.search,
+        searchPlaceholder: t('vehicles.searchPlaceholder'),
+        children:
+          UI.filterSelect({
+            name: 'kind',
+            label: t('vehicles.kind'),
+            value: f.kind,
+            options: [{ value: 'todos', label: t('common.all') }].concat(
+              KINDS.map(function (k) { return { value: k, label: t('kinds.' + k + '.name') }; })
+            ),
+          }) +
+          UI.filterSelect({
+            name: 'state',
+            label: t('vehicles.state'),
+            value: f.state,
+            options: [{ value: 'todos', label: t('common.all') }].concat(
+              STATES.map(function (s) { return { value: s, label: t('states.' + s) }; })
+            ),
+          }) +
+          '<span class="text-sm text-muted">' + t('vehicles.showing', { count: filtered.length }) + '</span>',
+      });
+
+      let body;
+      if (filtered.length === 0) {
+        body =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({
+            icon: 'truck',
+            title: t('vehicles.emptyTitle'),
+            description: t('vehicles.emptyDesc'),
+            action:
+              '<button type="button" data-clear-filters class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+              t('common.clearFilters') + '</button>',
+          }) +
+          '</div>';
+      } else if (view === 'grid') {
+        body =
+          '<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">' +
+          filtered.map(function (v) {
+            return UI.vehicleCard(v, Query.driverById(st.drivers, v.driverId), Query.averageConsumption(st.fuels, v.id));
+          }).join('') +
+          '</div>';
+      } else {
+        const rows = filtered.map(function (v) {
+          const driver = Query.driverById(st.drivers, v.driverId);
+          return '<tr class="border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+            '<td class="px-5 py-3"><a href="app-veiculo.html?slug=' + encodeURIComponent(v.slug) + '" ' +
+            'class="inline-flex items-center gap-2 font-medium text-heading hover:text-brand-500">' +
+            icon(UI.KIND_ICON[v.kind], { size: 16, className: 'text-gray-400' }) + esc(v.plate) + '</a></td>' +
+            '<td class="max-w-[220px] truncate px-5 py-3 text-body">' + esc(v.brand) + ' ' + esc(v.model) + '</td>' +
+            '<td class="px-5 py-3 text-body">' + v.year + '</td>' +
+            '<td class="px-5 py-3">' + UI.kindBadge(v.kind) + '</td>' +
+            '<td class="px-5 py-3">' + UI.vehicleStatePill(v.state) + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-body">' + UI.km(v.odometer) + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-body">' + UI.kmL(Query.averageConsumption(st.fuels, v.id)) + '</td>' +
+            '<td class="max-w-[180px] truncate px-5 py-3 text-body">' +
+            (driver ? esc(driver.name) : '<span class="text-muted">' + esc(t('vehicles.noDriver')) + '</span>') + '</td></tr>';
+        }).join('');
+
+        // A tabela é larga: ela rola no próprio contêiner, sem estourar a tela.
+        body =
+          '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full min-w-[840px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.plate') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.vehicle') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.year') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.kind') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.state') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.odometer') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('metrics.consumption') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('vehicles.driver') + '</th>' +
+          '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      }
+
+      const page = document.getElementById('page');
+      page.innerHTML = header + filters + body;
+
+      page.querySelectorAll('[data-view]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          view = btn.getAttribute('data-view');
+          window.renderPage();
+        });
+      });
+
+      const searchInput = page.querySelector('[data-filter-search]');
+      if (searchInput) {
+        searchInput.addEventListener('input', function (e) {
+          const caret = e.target.selectionStart;
+          Filters.setSearch(e.target.value);
+          window.renderPage();
+          const next = document.querySelector('[data-filter-search]');
+          if (next) {
+            next.focus();
+            try { next.setSelectionRange(caret, caret); } catch (_) {}
+          }
+        });
+      }
+
+      page.querySelectorAll('[data-filter]').forEach(function (select) {
+        select.addEventListener('change', function (e) {
+          const name = select.getAttribute('data-filter');
+          if (name === 'kind') Filters.setKind(e.target.value);
+          else Filters.setState(e.target.value);
+          window.renderPage();
+        });
+      });
+
+      const clear = page.querySelector('[data-clear-filters]');
+      if (clear) {
+        clear.addEventListener('click', function () {
+          Filters.clear();
+          window.renderPage();
+        });
+      }
+
+      page.querySelector('[data-new-vehicle]').addEventListener('click', openVehicleDialog);
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Contato — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const SIZES = ['ate10', 'ate40', 'ate150', 'acima150'];
+
+    // Mesmas regras do schema Yup do React: obrigatórios, e-mail válido,
+    // telefone com 8 caracteres, mensagem com 10 e o aceite marcado.
+    const RULES = {
+      name: function (v) { return v.trim() ? '' : UI.t('validation.required'); },
+      company: function (v) { return v.trim() ? '' : UI.t('validation.required'); },
+      email: function (v) {
+        if (!v.trim()) return UI.t('validation.required');
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? '' : UI.t('validation.email');
+      },
+      phone: function (v) {
+        if (!v.trim()) return UI.t('validation.required');
+        return v.trim().length >= 8 ? '' : UI.t('validation.min', { count: 8 });
+      },
+      size: function (v) { return v ? '' : UI.t('validation.required'); },
+      message: function (v) {
+        if (!v.trim()) return UI.t('validation.required');
+        return v.trim().length >= 10 ? '' : UI.t('validation.min', { count: 10 });
+      },
+      accept: function (v) { return v ? '' : UI.t('validation.accept'); },
+    };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('contact.title'));
+      const company = FL.get().company;
+
+      const CHANNELS = [
+        { icon: 'mail', labelKey: 'contact.channels.email', value: company.email },
+        { icon: 'phone', labelKey: 'contact.channels.phone', value: company.phone },
+        { icon: 'map-pin', labelKey: 'contact.channels.address', value: company.address },
+      ];
+
+      const controlCls =
+        'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body placeholder:text-muted disabled:opacity-50';
+
+      function fieldWrap(name, label, inner, hint) {
+        return '<div class="space-y-1.5">' +
+          '<label for="f-' + name + '" class="block text-sm font-medium text-heading">' + label + '</label>' +
+          inner +
+          '<p class="text-xs text-error-500 hidden" data-error="' + name + '"></p>' +
+          (hint ? '<p class="text-xs text-muted" data-hint="' + name + '">' + hint + '</p>' : '') +
+          '</div>';
+      }
+
+      const sizeOptions =
+        '<option value="">' + esc(t('contact.form.sizePlaceholder')) + '</option>' +
+        SIZES.map(function (s) { return '<option value="' + s + '">' + esc(t('contact.sizes.' + s)) + '</option>'; }).join('');
+
+      const form =
+        '<form id="contact-form" novalidate class="space-y-5">' +
+        '<div class="grid gap-5 sm:grid-cols-2">' +
+        fieldWrap('name', t('contact.form.name'), '<input id="f-name" name="name" placeholder="Vitor Camargo" class="' + controlCls + '"/>') +
+        fieldWrap('company', t('contact.form.company'), '<input id="f-company" name="company" placeholder="' + esc(company.name) + '" class="' + controlCls + '"/>') +
+        '</div>' +
+        '<div class="grid gap-5 sm:grid-cols-2">' +
+        fieldWrap('email', t('contact.form.email'), '<input id="f-email" name="email" type="email" placeholder="' + esc(company.email) + '" class="' + controlCls + '"/>') +
+        fieldWrap('phone', t('contact.form.phone'), '<input id="f-phone" name="phone" placeholder="' + esc(company.phone) + '" class="' + controlCls + '"/>') +
+        '</div>' +
+        fieldWrap('size', t('contact.form.size'), '<select id="f-size" name="size" class="' + controlCls + '">' + sizeOptions + '</select>', esc(t('contact.form.sizeHint'))) +
+        fieldWrap('message', t('contact.form.message'), '<textarea id="f-message" name="message" rows="5" placeholder="' + esc(t('contact.form.messagePlaceholder')) + '" class="' + controlCls + '"></textarea>') +
+        '<label class="flex cursor-pointer items-center gap-2 text-sm text-body">' +
+        '<input type="checkbox" id="f-accept" name="accept" class="h-4 w-4 rounded border-themed accent-brand-500"/>' +
+        t('contact.form.accept') + '</label>' +
+        '<p class="text-xs text-error-500 hidden" data-error="accept"></p>' +
+        '<button type="submit" class="focus-ring flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600 disabled:opacity-60 sm:w-auto sm:px-8">' +
+        icon('mail', { size: 16 }) + t('contact.form.submit') + '</button></form>';
+
+      const channels = CHANNELS.map(function (c) {
+        return '<div class="surface-card flex items-start gap-3 rounded-2xl border p-5">' +
+          '<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">' +
+          icon(c.icon, { size: 18 }) + '</span>' +
+          '<div class="min-w-0"><p class="text-sm font-semibold text-heading">' + t(c.labelKey) + '</p>' +
+          '<p class="mt-0.5 text-sm break-words text-muted">' + esc(c.value) + '</p></div></div>';
+      }).join('');
+
+      const page = document.getElementById('page');
+      page.innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">' +
+        '<header class="max-w-2xl">' +
+        '<p class="text-sm font-semibold tracking-wider text-brand-500 uppercase">' + t('contact.eyebrow') + '</p>' +
+        '<h1 class="mt-2 text-title-sm font-bold text-heading sm:text-title-md">' + t('contact.title') + '</h1>' +
+        '<p class="mt-3 text-muted">' + t('contact.subtitle') + '</p></header>' +
+        '<div class="mt-10 grid gap-8 lg:grid-cols-5">' +
+        '<div class="min-w-0 lg:col-span-3"><div class="surface-card rounded-2xl border border-themed p-6 shadow-theme-sm md:p-8">' + form + '</div></div>' +
+        '<aside class="min-w-0 space-y-4 lg:col-span-2">' + channels +
+        '<div class="rounded-2xl border border-dashed border-themed p-5">' +
+        '<h2 class="text-sm font-semibold text-heading">' + t('contact.demoTitle') + '</h2>' +
+        '<p class="mt-1.5 text-sm text-muted">' + t('contact.demoDesc') + '</p></div></aside>' +
+        '</div></div>';
+
+      const formEl = document.getElementById('contact-form');
+
+      function valueOf(name) {
+        const el = formEl.elements[name];
+        return name === 'accept' ? el.checked : el.value;
+      }
+
+      function paint(name, touched) {
+        const message = touched ? RULES[name](valueOf(name)) : '';
+        const errorEl = formEl.querySelector('[data-error="' + name + '"]');
+        const hintEl = formEl.querySelector('[data-hint="' + name + '"]');
+        const input = formEl.elements[name];
+        errorEl.textContent = message;
+        errorEl.classList.toggle('hidden', !message);
+        if (hintEl) hintEl.classList.toggle('hidden', !!message);
+        if (input.type !== 'checkbox') {
+          input.classList.toggle('border-error-500', !!message);
+          input.classList.toggle('border-themed', !message);
+        }
+        return message;
+      }
+
+      Object.keys(RULES).forEach(function (name) {
+        const input = formEl.elements[name];
+        input.addEventListener('blur', function () { paint(name, true); });
+        input.addEventListener('change', function () { paint(name, true); });
+      });
+
+      formEl.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const invalid = Object.keys(RULES).filter(function (name) { return paint(name, true) !== ''; });
+        if (invalid.length) {
+          const first = formEl.elements[invalid[0]];
+          if (first && first.focus) first.focus();
+          return;
+        }
+        UI.notify(t('contact.success'), 'success');
+        formEl.reset();
+        Object.keys(RULES).forEach(function (name) { paint(name, false); });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

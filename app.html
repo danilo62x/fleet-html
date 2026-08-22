@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Visão geral — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.49.1/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let charts = [];
+
+    window.onThemeChange = function () { window.renderPage(); };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.dashboard'));
+
+      charts.forEach(function (c) { try { c.destroy(); } catch (_) {} });
+      charts = [];
+
+      const st = FL.get();
+      const data = FL.dataset();
+      const period = Filters.get().period;
+      const range = Query.periodRange(period);
+
+      // O KPI, o painel de composição e o gráfico leem a MESMA costBreakdown().
+      const cost = Query.costBreakdown(data, range);
+      const series = Query.costSeries(data, 6, UI.lang());
+      const pending = Query.pendencies(data, st.alerts.km, st.alerts.days);
+      const running = st.vehicles.filter(function (v) { return v.state !== 'vendido'; });
+      const consumption = Query.fleetConsumption(st.fuels, running);
+      const byKind = Query.consumptionByKind(st.fuels, running);
+      const unpaid = Query.openFines(st.fines);
+
+      const active = Query.countByState(st.vehicles, 'ativo');
+      const inShop = Query.countByState(st.vehicles, 'manutencao');
+
+      const periods = Query.PERIOD_KEYS.map(function (key) {
+        return '<button type="button" data-period="' + key + '" class="rounded-md px-3 py-1.5 text-xs font-medium transition ' +
+          (key === period ? 'bg-brand-500 text-white' : 'text-muted hover:text-heading') + '">' +
+          t('periods.' + key) + '</button>';
+      }).join('');
+
+      const header = UI.pageHeader({
+        title: t('dashboard.title'),
+        subtitle: t('dashboard.subtitle'),
+        action: '<div class="flex flex-wrap items-center gap-1 rounded-lg border border-themed p-1">' + periods + '</div>',
+      });
+
+      const kpis =
+        '<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">' +
+        UI.kpiCard({
+          title: t('dashboard.kpi.active'),
+          value: active,
+          icon: 'truck',
+          accent: 'success',
+          hint: t('dashboard.kpi.activeHint', { count: st.vehicles.length }),
+        }) +
+        UI.kpiCard({
+          title: t('dashboard.kpi.inShop'),
+          value: inShop,
+          icon: 'wrench',
+          accent: 'warning',
+          hint: t('dashboard.kpi.inShopHint'),
+        }) +
+        UI.kpiCard({
+          title: t('metrics.costPerKm'),
+          value: UI.perKm(cost.perKm),
+          icon: 'bar-chart',
+          accent: 'brand',
+          hint: t('dashboard.kpi.costHint', { km: UI.km(cost.km) }),
+        }) +
+        UI.kpiCard({
+          title: t('metrics.consumption'),
+          value: UI.kmL(consumption),
+          icon: 'fuel',
+          accent: 'info',
+          hint: t('dashboard.kpi.consumptionHint'),
+        }) +
+        '</div>';
+
+      const CATEGORIES = [
+        { key: 'maintenance', value: cost.maintenance, icon: 'wrench', color: 'text-brand-500' },
+        { key: 'fuel', value: cost.fuel, icon: 'fuel', color: 'text-success-600' },
+        { key: 'fines', value: cost.fines, icon: 'ticket', color: 'text-error-500' },
+      ];
+
+      const categories = CATEGORIES.map(function (c) {
+        const share = cost.total > 0 ? (c.value / cost.total) * 100 : 0;
+        return '<li><div class="flex items-center justify-between gap-2 text-sm">' +
+          '<span class="flex min-w-0 items-center gap-2 text-body">' + icon(c.icon, { size: 15, className: c.color }) +
+          '<span class="min-w-0 truncate">' + t('metrics.' + c.key) + '</span></span>' +
+          '<span class="shrink-0 font-medium text-heading">' + UI.fmt(c.value) + '</span></div>' +
+          '<div class="mt-1.5 h-1.5 w-full rounded-full bg-gray-100 dark:bg-gray-800">' +
+          '<div class="h-1.5 rounded-full bg-brand-500" style="width:' + Math.min(share, 100) + '%"></div></div></li>';
+      }).join('');
+
+      const kindRows = byKind.map(function (k) {
+        return '<li class="flex items-center justify-between gap-2">' +
+          '<span class="min-w-0 truncate text-muted">' + t('kinds.' + k.kind + '.name') + '</span>' +
+          '<span class="shrink-0 font-medium text-heading">' + UI.kmL(k.kmL) + '</span></li>';
+      }).join('');
+
+      const chartCard =
+        '<div class="surface-card rounded-2xl border border-themed p-5 shadow-theme-sm md:p-6 xl:col-span-2">' +
+        '<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('dashboard.chart.title') + '</h2>' +
+        '<p class="mt-0.5 text-xs text-muted">' + t('dashboard.chart.subtitle') + '</p></div>' +
+        '<span class="text-xs text-muted">' + t('dashboard.chart.lastMonths', { count: 6 }) + '</span></div>' +
+        '<div class="mt-4"><div id="cost-chart"></div></div></div>';
+
+      const breakdown =
+        '<div class="surface-card rounded-2xl border border-themed p-5 shadow-theme-sm md:p-6">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('dashboard.breakdown.title') + '</h2>' +
+        '<p class="mt-0.5 text-xs text-muted">' + t('periods.' + period) + '</p>' +
+        '<ul class="mt-4 space-y-3">' + categories + '</ul>' +
+        '<dl class="mt-5 space-y-2 border-t border-themed pt-4 text-sm">' +
+        '<div class="flex items-center justify-between gap-2"><dt class="text-muted">' + t('metrics.total') + '</dt>' +
+        '<dd class="font-semibold text-heading">' + UI.fmt(cost.total) + '</dd></div>' +
+        '<div class="flex items-center justify-between gap-2"><dt class="text-muted">' + t('metrics.km') + '</dt>' +
+        '<dd class="font-medium text-heading">' + UI.km(cost.km) + '</dd></div>' +
+        '<div class="flex items-center justify-between gap-2"><dt class="text-muted">' + t('metrics.costPerKm') + '</dt>' +
+        '<dd class="font-semibold text-brand-500">' + UI.perKm(cost.perKm) + '</dd></div></dl>' +
+        '<div class="mt-5 border-t border-themed pt-4">' +
+        '<h3 class="text-sm font-semibold text-heading">' + t('dashboard.byKind') + '</h3>' +
+        '<ul class="mt-2 space-y-1.5 text-sm">' + kindRows + '</ul></div></div>';
+
+      // ---- Pendências ----
+      const pendingList = pending.length
+        ? '<ul class="mt-4 space-y-3">' +
+          pending.slice(0, 8).map(function (p) {
+            const vehicle = Query.vehicleById(st.vehicles, p.vehicleId);
+            const href =
+              p.kind === 'cnh'
+                ? 'app-motoristas.html'
+                : vehicle
+                  ? 'app-veiculo.html?slug=' + encodeURIComponent(vehicle.slug)
+                  : 'app-veiculos.html';
+            return '<li>' + UI.pendingRow(p, href) + '</li>';
+          }).join('') +
+          '</ul>'
+        : UI.emptyState({ icon: 'check-circle', title: t('alerts.emptyTitle'), description: t('alerts.emptyDesc') });
+
+      const alerts =
+        '<div class="surface-card rounded-2xl border border-themed p-5 shadow-theme-sm md:p-6 xl:col-span-2">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2"><div class="min-w-0">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('alerts.title') + '</h2>' +
+        '<p class="mt-0.5 text-xs text-muted">' + t('alerts.subtitle', { km: st.alerts.km, days: st.alerts.days }) + '</p></div>' +
+        '<a href="app-configuracoes.html" class="shrink-0 text-xs font-medium text-brand-500">' + t('alerts.tune') + '</a></div>' +
+        pendingList + '</div>';
+
+      // ---- Multas em aberto ----
+      const finesList = unpaid.length
+        ? '<ul class="mt-4 space-y-3">' +
+          unpaid.slice(0, 6).map(function (f) {
+            const vehicle = Query.vehicleById(st.vehicles, f.vehicleId);
+            const driver = Query.driverById(st.drivers, f.driverId);
+            return '<li class="rounded-xl border border-themed p-3">' +
+              '<div class="flex items-start justify-between gap-2">' +
+              '<p class="min-w-0 flex-1 truncate text-sm font-medium text-heading">' + t('fineTypes.' + f.description) + '</p>' +
+              UI.fineStatusPill(f.status) + '</div>' +
+              '<p class="mt-1 truncate text-xs text-muted">' + esc(vehicle ? vehicle.plate : '—') + ' · ' + esc(driver ? driver.name : '—') + '</p>' +
+              '<div class="mt-1.5 flex items-center justify-between gap-2 text-xs">' +
+              '<span class="text-muted">' + UI.fmtDate(f.at) + '</span>' +
+              '<span class="font-medium text-heading">' + UI.fmt(f.amount) + '</span></div></li>';
+          }).join('') +
+          '</ul>'
+        : '<p class="mt-6 text-sm text-muted">' + t('dashboard.fines.empty') + '</p>';
+
+      const fines =
+        '<div class="surface-card rounded-2xl border border-themed p-5 shadow-theme-sm md:p-6">' +
+        '<div class="flex items-center justify-between gap-2">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('dashboard.fines.title') + '</h2>' +
+        '<span class="shrink-0 text-xs text-muted">' + t('dashboard.fines.count', { count: unpaid.length }) + '</span></div>' +
+        finesList + '</div>';
+
+      const page = document.getElementById('page');
+      page.innerHTML =
+        header + kpis +
+        '<div class="mt-6 grid gap-6 xl:grid-cols-3">' + chartCard + breakdown + '</div>' +
+        '<div class="mt-6 grid gap-6 xl:grid-cols-3">' + alerts + fines + '</div>';
+
+      const chartEl = document.getElementById('cost-chart');
+      const instance = UI.costChart(chartEl, series);
+      if (instance) charts.push(instance);
+
+      page.querySelectorAll('[data-period]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          Filters.setPeriod(btn.getAttribute('data-period'));
+          window.renderPage();
+        });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

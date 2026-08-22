@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Criar conta — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="blank">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let loading = false;
+    const values = { name: '', org: '', email: '', password: '', accepted: false };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('auth.registerTitle'));
+
+      const input =
+        'h-11 w-full rounded-lg border border-themed bg-gray-50 px-3 text-sm text-body outline-none focus:border-brand-300 focus-ring dark:bg-gray-900';
+
+      const form =
+        '<form id="register-form" class="space-y-4">' +
+        '<div><label class="mb-2 block text-sm font-medium text-heading" for="r-name">' + t('auth.name') + '</label>' +
+        '<input id="r-name" name="name" required value="' + esc(values.name) + '" class="' + input + '"/></div>' +
+        '<div><label class="mb-2 block text-sm font-medium text-heading" for="r-org">' + t('auth.organization') + '</label>' +
+        '<input id="r-org" name="org" value="' + esc(values.org) + '" class="' + input + '"/></div>' +
+        '<div><label class="mb-2 block text-sm font-medium text-heading" for="r-email">' + t('auth.email') + '</label>' +
+        '<input id="r-email" name="email" type="email" required value="' + esc(values.email) + '" class="' + input + '"/></div>' +
+        '<div><label class="mb-2 block text-sm font-medium text-heading" for="r-password">' + t('auth.password') + '</label>' +
+        '<input id="r-password" name="password" type="password" required value="' + esc(values.password) + '" placeholder="••••••••" class="' + input + '"/></div>' +
+        '<label class="flex items-center gap-2 text-sm text-body">' +
+        '<input type="checkbox" id="r-accept" required ' + (values.accepted ? 'checked' : '') +
+        ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' + t('auth.terms') + '</label>' +
+        '<button type="submit" ' + (loading ? 'disabled' : '') +
+        ' class="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600 focus-ring disabled:opacity-60">' +
+        (loading
+          ? '<span class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>'
+          : icon('check', { size: 18 }) + t('auth.registerCta')) +
+        '</button></form>';
+
+      const footer =
+        t('auth.hasAccount') + ' <a href="login.html" class="font-medium text-brand-500 hover:text-brand-600">' + t('auth.loginLink') + '</a>';
+
+      document.getElementById('page').innerHTML =
+        UI.authShell(t('auth.registerTitle'), t('auth.registerSubtitle'), form, footer);
+
+      const formEl = document.getElementById('register-form');
+      formEl.addEventListener('input', function () {
+        values.name = document.getElementById('r-name').value;
+        values.org = document.getElementById('r-org').value;
+        values.email = document.getElementById('r-email').value;
+        values.password = document.getElementById('r-password').value;
+        values.accepted = document.getElementById('r-accept').checked;
+      });
+
+      formEl.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        loading = true;
+        window.renderPage();
+        const ok = await Auth.register(values.name, values.email, values.password);
+        loading = false;
+        if (!ok) {
+          window.renderPage();
+          return;
+        }
+        UI.notify(t('auth.registerSuccess'), 'success');
+        window.location.href = 'app.html';
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

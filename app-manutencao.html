@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Manutenção — Rodagem</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/fl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const STATUSES = ['aberta', 'em-execucao', 'concluida'];
+
+    let status = 'todos';
+    let kind = 'todos';
+    let search = '';
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appNav.maintenance'));
+
+      const st = FL.get();
+      const data = FL.dataset();
+
+      // Só as pendências de preventiva — documento tem painel próprio na visão geral.
+      const duePlans = Query.pendencies(data, st.alerts.km, st.alerts.days).filter(function (p) {
+        return p.kind === 'preventiva';
+      });
+
+      const open = Query.openOrders(st.maintenances);
+      const cost = Query.costBreakdown(data, Query.periodRange('90d'));
+
+      const term = search.trim().toLowerCase();
+      const filtered = st.maintenances
+        .filter(function (m) {
+          if (status !== 'todos' && m.status !== status) return false;
+          if (kind !== 'todos' && m.kind !== kind) return false;
+          if (!term) return true;
+          const vehicle = Query.vehicleById(st.vehicles, m.vehicleId);
+          return (m.workshop + ' ' + (vehicle ? vehicle.plate : '')).toLowerCase().indexOf(term) !== -1;
+        })
+        .sort(function (a, b) { return a.openedAt < b.openedAt ? 1 : -1; });
+
+      const header = UI.pageHeader({
+        title: t('maintenance.title'),
+        subtitle: t('maintenance.subtitle'),
+        action:
+          '<button type="button" data-action="order-new" class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' +
+          icon('plus', { size: 16 }) + t('maintenance.new') + '</button>',
+      });
+
+      const kpis =
+        '<div class="mb-6 grid gap-4 sm:grid-cols-3">' +
+        UI.kpiCard({ title: t('maintenance.kpi.open'), value: open.length, icon: 'wrench', accent: 'warning' }) +
+        UI.kpiCard({
+          title: t('maintenance.kpi.due'),
+          value: duePlans.length,
+          icon: 'clock',
+          accent: 'error',
+          hint: t('maintenance.kpi.dueHint', { km: st.alerts.km, days: st.alerts.days }),
+        }) +
+        UI.kpiCard({
+          title: t('maintenance.kpi.cost'),
+          value: UI.fmt(cost.maintenance),
+          icon: 'dollar',
+          accent: 'brand',
+          hint: t('periods.90d'),
+        }) +
+        '</div>';
+
+      // ---- Plano preventivo vencendo: cada aviso diz o que disparou ----
+      const planBody = duePlans.length
+        ? '<ul class="mt-4 grid gap-3 lg:grid-cols-2">' +
+          duePlans.map(function (p) {
+            const vehicle = Query.vehicleById(st.vehicles, p.vehicleId);
+            return '<li>' + UI.pendingRow(p, vehicle ? 'app-veiculo.html?slug=' + encodeURIComponent(vehicle.slug) : null) + '</li>';
+          }).join('') +
+          '</ul>'
+        : UI.emptyState({
+            icon: 'check-circle',
+            title: t('maintenance.planEmptyTitle'),
+            description: t('maintenance.planEmptyDesc'),
+          });
+
+      const plan =
+        '<section class="surface-card mb-6 rounded-2xl border p-5 shadow-theme-sm md:p-6">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2"><div class="min-w-0">' +
+        '<h2 class="text-base font-semibold text-heading">' + t('maintenance.planTitle') + '</h2>' +
+        '<p class="mt-0.5 text-xs text-muted">' + t('maintenance.planSubtitle') + '</p></div>' +
+        '<a href="app-configuracoes.html" class="shrink-0 text-xs font-medium text-brand-500">' + t('alerts.tune') + '</a></div>' +
+        planBody + '</section>';
+
+      const filters = UI.filterBar({
+        search: true,
+        searchValue: search,
+        searchPlaceholder: t('maintenance.searchPlaceholder'),
+        children:
+          UI.filterSelect({
+            name: 'status',
+            label: t('common.status'),
+            value: status,
+            options: [{ value: 'todos', label: t('common.all') }].concat(
+              STATUSES.map(function (s) { return { value: s, label: t('orderStatuses.' + s) }; })
+            ),
+          }) +
+          UI.filterSelect({
+            name: 'kind',
+            label: t('maintenance.kind'),
+            value: kind,
+            options: [
+              { value: 'todos', label: t('common.all') },
+              { value: 'preventiva', label: t('maintenanceKinds.preventiva') },
+              { value: 'corretiva', label: t('maintenanceKinds.corretiva') },
+            ],
+          }) +
+          '<span class="text-sm text-muted">' + t('maintenance.showing', { count: filtered.length }) + '</span>',
+      });
+
+      let body;
+      if (filtered.length === 0) {
+        body =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'wrench', title: t('maintenance.emptyTitle'), description: t('maintenance.emptyDesc') }) +
+          '</div>';
+      } else {
+        const rows = filtered.map(function (m) {
+          const vehicle = Query.vehicleById(st.vehicles, m.vehicleId);
+          const next =
+            m.nextKm === null && m.nextAt === null
+              ? '<span class="text-muted">—</span>'
+              : (m.nextKm !== null ? '<span class="block">' + UI.km(m.nextKm) + '</span>' : '') +
+                (m.nextAt !== null ? '<span class="block text-muted">' + UI.fmtDate(m.nextAt) + '</span>' : '');
+
+          return '<tr class="border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+            '<td class="px-5 py-3"><p class="font-medium text-heading">' + t('maintenanceItems.' + m.item) + '</p>' +
+            '<p class="text-xs text-muted">' + UI.fmtDate(m.doneAt ? m.doneAt : m.openedAt) + '</p></td>' +
+            '<td class="px-5 py-3">' +
+            (vehicle
+              ? '<a href="app-veiculo.html?slug=' + encodeURIComponent(vehicle.slug) + '" class="text-brand-500 hover:text-brand-600">' + esc(vehicle.plate) + '</a>'
+              : '—') + '</td>' +
+            '<td class="px-5 py-3 text-body">' + t('maintenanceKinds.' + m.kind) + '</td>' +
+            '<td class="px-5 py-3">' + UI.orderStatusPill(m.status) + '</td>' +
+            '<td class="max-w-[180px] truncate px-5 py-3 text-muted">' + esc(m.workshop) + '</td>' +
+            '<td class="px-5 py-3 text-xs whitespace-nowrap text-body">' + next + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-body">' + UI.fmt(m.cost) + '</td>' +
+            '<td class="px-5 py-3 text-right whitespace-nowrap">' +
+            (m.status === 'aberta'
+              ? '<button type="button" data-action="order-start" data-order="' + m.id + '" class="mr-3 text-xs font-medium text-muted hover:text-heading">' + t('maintenance.start') + '</button>'
+              : '') +
+            (m.status !== 'concluida'
+              ? '<button type="button" data-action="order-complete" data-order="' + m.id + '" class="text-xs font-medium text-brand-500 hover:text-brand-600">' + t('maintenance.complete') + '</button>'
+              : '<button type="button" data-action="order-remove" data-order="' + m.id + '" class="text-gray-400 transition hover:text-error-500" aria-label="' + esc(t('common.delete')) + '">' + icon('trash', { size: 16 }) + '</button>') +
+            '</td></tr>';
+        }).join('');
+
+        body =
+          '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full min-w-[980px] text-left text-sm"><thead><tr class="border-b border-themed">' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.item') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.vehicle') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.kind') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('common.status') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.workshop') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.next') + '</th>' +
+          '<th class="px-5 py-3 font-medium text-muted">' + t('maintenance.cost') + '</th>' +
+          '<th class="px-5 py-3"></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      }
+
+      const page = document.getElementById('page');
+      page.innerHTML = header + kpis + plan + filters + body;
+
+      const searchInput = page.querySelector('[data-filter-search]');
+      searchInput.addEventListener('input', function (e) {
+        const caret = e.target.selectionStart;
+        search = e.target.value;
+        window.renderPage();
+        const next = document.querySelector('[data-filter-search]');
+        if (next) {
+          next.focus();
+          try { next.setSelectionRange(caret, caret); } catch (_) {}
+        }
+      });
+
+      page.querySelectorAll('[data-filter]').forEach(function (select) {
+        select.addEventListener('change', function (e) {
+          if (select.getAttribute('data-filter') === 'status') status = e.target.value;
+          else kind = e.target.value;
+          window.renderPage();
+        });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
